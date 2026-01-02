@@ -79,3 +79,34 @@ def test_is_single_cell_widths() -> None:
 
     for character in "わさび":
         assert not _is_single_cell_widths(character)
+
+
+def test_cell_len_variation_selector_16():
+    """Test that characters followed by VS-16 (U+FE0F) are treated as 2-cell wide emoji.
+
+    See https://github.com/Textualize/rich/issues/3897
+    When a character is followed by the variation selector U+FE0F, it requests
+    emoji presentation and should render as 2 cells wide in terminals that
+    support it (e.g., Ghostty, iTerm2).
+    """
+    # Characters without VS-16 should be 1 cell wide (text presentation)
+    assert cells.cell_len("\u2B07") == 1  # ⬇ downwards arrow
+    assert cells.cell_len("\u267B") == 1  # ♻ recycling symbol
+    assert cells.cell_len("\u2600") == 1  # ☀ sun
+    assert cells.cell_len("\u2764") == 1  # ❤ heart
+    assert cells.cell_len("\u260E") == 1  # ☎ telephone
+    assert cells.cell_len("\u2702") == 1  # ✂ scissors
+
+    # Characters WITH VS-16 (U+FE0F) should be 2 cells wide (emoji presentation)
+    assert cells.cell_len("\u2B07\uFE0F") == 2  # ⬇️ downwards arrow emoji
+    assert cells.cell_len("\u267B\uFE0F") == 2  # ♻️ recycling symbol emoji
+    assert cells.cell_len("\u2600\uFE0F") == 2  # ☀️ sun emoji
+    assert cells.cell_len("\u2764\uFE0F") == 2  # ❤️ heart emoji
+    assert cells.cell_len("\u260E\uFE0F") == 2  # ☎️ telephone emoji
+    assert cells.cell_len("\u2702\uFE0F") == 2  # ✂️ scissors emoji
+
+    # String with multiple VS-16 emoji should sum correctly
+    assert cells.cell_len("\u2B07\uFE0F\u267B\uFE0F") == 4  # ⬇️♻️
+
+    # Mixed content: text + VS-16 emoji + text
+    assert cells.cell_len("a\u2764\uFE0Fb") == 4  # a❤️b = 1 + 2 + 1

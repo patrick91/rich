@@ -4,6 +4,10 @@ from functools import lru_cache
 from typing import Callable
 
 from ._cell_widths import CELL_WIDTHS
+from ._table_vs16 import VS16_NARROW_TO_WIDE
+
+# Variation Selector 16 - requests emoji presentation
+_VS16 = "\uFE0F"
 
 # Ranges of unicode ordinals that produce a 1-cell wide character
 # This is non-exhaustive, but covers most common Western characters
@@ -30,6 +34,53 @@ _SINGLE_CELLS = frozenset(
 _is_single_cell_widths: Callable[[str], bool] = _SINGLE_CELLS.issuperset
 
 
+def _is_vs16_narrow_to_wide(codepoint: int) -> bool:
+    """Check if a codepoint becomes wide (2 cells) when followed by VS-16.
+
+    Uses binary search on the VS16_NARROW_TO_WIDE table.
+    """
+    table = VS16_NARROW_TO_WIDE
+    lower = 0
+    upper = len(table) - 1
+    while lower <= upper:
+        mid = (lower + upper) // 2
+        start, end = table[mid]
+        if codepoint < start:
+            upper = mid - 1
+        elif codepoint > end:
+            lower = mid + 1
+        else:
+            return True
+    return False
+
+
+def _calculate_cell_len(text: str) -> int:
+    """Calculate cell length, accounting for VS-16 emoji sequences.
+
+    When a character is followed by Variation Selector 16 (U+FE0F), it requests
+    emoji presentation and should be rendered as 2 cells wide if the base
+    character is in the VS16_NARROW_TO_WIDE table.
+    """
+    _get_size = get_character_cell_size
+    total = 0
+    last_codepoint: int | None = None
+
+    for char in text:
+        if char == _VS16 and last_codepoint is not None:
+            # VS-16 following a character: add 1 if it converts narrow to wide
+            if _is_vs16_narrow_to_wide(last_codepoint):
+                total += 1
+            last_codepoint = None
+        else:
+            size = _get_size(char)
+            total += size
+            # Track the last measured character for VS-16 handling
+            # Only track if it was a single-width character (potential VS-16 target)
+            last_codepoint = ord(char) if size == 1 else None
+
+    return total
+
+
 @lru_cache(4096)
 def cached_cell_len(text: str) -> int:
     """Get the number of cells required to display text.
@@ -45,7 +96,7 @@ def cached_cell_len(text: str) -> int:
     """
     if _is_single_cell_widths(text):
         return len(text)
-    return sum(map(get_character_cell_size, text))
+    return _calculate_cell_len(text)
 
 
 def cell_len(text: str, _cell_len: Callable[[str], int] = cached_cell_len) -> int:
@@ -61,7 +112,7 @@ def cell_len(text: str, _cell_len: Callable[[str], int] = cached_cell_len) -> in
         return _cell_len(text)
     if _is_single_cell_widths(text):
         return len(text)
-    return sum(map(get_character_cell_size, text))
+    return _calculate_cell_len(text)
 
 
 @lru_cache(maxsize=4096)
